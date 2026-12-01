@@ -305,8 +305,17 @@ class TestAssessmentBatchAccess(BaseTestUtils):
 		frappe.set_user("Administrator")
 		suffix = frappe.generate_hash(length=6)
 		# validate_instructor_roles requires the Batch Evaluator role of a batch
+<<<<<<< HEAD
+<<<<<<< HEAD
 		# instructor. The tag, not the role, is what can_modify_batch reads.
 		self.instructor = self._create_user(
+=======
+		# instructor. The tag, not the role, is what can_instruct_batch reads.
+=======
+		# instructor. The tag, not the role, is what can_modify_batch reads.
+>>>>>>> c392573 (test: drop the tests this branch added and its comment-only test edits)
+		cls.instructor = cls._create_user(
+>>>>>>> 7f02940 (refactor(permissions): call can_author_course and can_instruct_batch directly and drop the utils shims)
 			f"abs-instr-{suffix}@example.com", "Ivo", "Instructor", ["Course Creator", "Batch Evaluator"]
 		)
 		self.evaluator = self._create_user(

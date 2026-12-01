@@ -9,6 +9,7 @@
 					:description="__('Not yet open for enrollment.')"
 					@update:modelValue="markDirty()"
 				/>
+<<<<<<< HEAD
 				<BooleanSwitch
 					size="sm"
 					v-model="doc.featured"
@@ -33,7 +34,22 @@
 				/>
 			</div>
 		</CollapsibleSection>
+=======
+			</template>
+		</SettingRow>
+		<CountryPrices
+			v-if="doc.paid_course || doc.paid_certificate"
+			:prices="doc.prices"
+			:enabled="doc.enable_country_prices"
+			:amount="doc.course_price"
+			:currency="doc.currency"
+			@update:prices="(rows) => setField('prices', rows)"
+			@update:enabled="(on) => setField('enable_country_prices', on)"
+		/>
+	</SettingsGroup>
+>>>>>>> 2a1573f (feat(pricing): edit country prices in course and batch settings and start new ones in the primary currency)
 
+<<<<<<< HEAD
 		<CollapsibleSection :label="__('Pricing and certification')">
 			<div class="flex flex-col gap-y-4">
 				<BooleanSwitch
@@ -76,6 +92,7 @@
 						@update:modelValue="markDirty()"
 					/>
 				</template>
+<<<<<<< HEAD
 
 				<template v-else>
 					<div class="border-t -mx-5" />
@@ -209,10 +226,111 @@ import type { CourseFormContext, Resource } from '@/types'
 import { openExternal } from '@/utils/openExternal'
 import { hasCloudSettings } from '@/composables/cloudSettings'
 import { openSettings } from '@/utils'
+=======
+			</SettingRow>
+		</template>
+		<template v-if="certificate !== 'none'">
+=======
+	<SettingsGroup :title="__('Certificate')" icon="lucide-award">
+		<SettingSwitch
+			:label="__('Certificate')"
+			:summary="certificateSummary"
+			:modelValue="Boolean(doc.enable_certification)"
+			@update:modelValue="setCertificate"
+		/>
+		<template v-if="doc.enable_certification">
+			<template v-if="!doc.paid_course">
+				<SettingSwitch
+					:label="__('Paid certificate')"
+					:summary="__('Learners buy the certificate. The course stays free.')"
+					:modelValue="Boolean(doc.paid_certificate)"
+					@update:modelValue="setPaidCertificate"
+				/>
+				<SettingRow
+					v-if="doc.paid_certificate"
+					:label="__('Certificate price')"
+				>
+					<template #control>
+						<PriceInput
+							:currency="doc.currency"
+							:amount="doc.course_price"
+							:missing="isMissing?.('price')"
+							@update:currency="(value) => setField('currency', value)"
+							@update:amount="(value) => setField('course_price', value)"
+						/>
+					</template>
+				</SettingRow>
+			</template>
+			<SettingSwitch
+				:label="__('1-on-1 evaluation')"
+				:summary="__('An evaluator meets each learner before the certificate.')"
+				:modelValue="Boolean(doc.evaluation)"
+				@update:modelValue="(on) => setField('evaluation', on ? 1 : 0)"
+			/>
+			<template v-if="doc.evaluation">
+				<SettingRow
+					:label="__('Evaluators')"
+					:summary="gradersSummary(doc.people)"
+				/>
+				<SettingField
+					v-model="doc.timezone"
+					type="combobox"
+					:label="__('Timezone')"
+					:summary="__('Evaluation slots are shown in this timezone.')"
+					:options="timezoneOptions"
+					:placeholder="__('Select timezone')"
+					@update:modelValue="markDirty()"
+				/>
+			</template>
+>>>>>>> b4696e9 (feat(certificates): award a course certificate with or without a 1-on-1 evaluation, free or paid)
+			<SettingAction
+				:label="__('Certificate template')"
+				:summary="__('Certificates render from a Print Format.')"
+				:action="__('Manage templates')"
+				@click="openPrintFormats"
+			/>
+		</template>
+	</SettingsGroup>
 
+	<PaymentsAppDialog v-model="needsPaymentsApp" />
+</template>
+
+<script setup lang="ts">
+import { createResource } from 'frappe-ui'
+import { computed } from 'vue'
+import SettingAction from '@/components/InlineEdit/SettingAction.vue'
+import SettingField from '@/components/InlineEdit/SettingField.vue'
+import SettingRow from '@/components/InlineEdit/SettingRow.vue'
+import SettingSwitch from '@/components/InlineEdit/SettingSwitch.vue'
+import PriceInput from '@/components/InlineEdit/PriceInput.vue'
+import CountryPrices from '@/components/InlineEdit/CountryPrices.vue'
+import PaymentsAppDialog from '@/components/PaymentsAppDialog.vue'
+import { useCourseOffer } from '@/composables/useCourseOffer'
+import SettingsGroup from '@/components/InlineEdit/SettingsGroup.vue'
+import type { Resource } from '@/types'
+import type { LMSCourse } from '@/types/lms/LMSCourse'
+import { openExternal } from '@/utils/openExternal'
+import { gradersSummary } from '@/utils/people'
+>>>>>>> 2b6c0bd (feat(people): manage owner and People roles in course and batch settings)
+
+<<<<<<< HEAD
 const { resource, markDirty } = inject<CourseFormContext>('courseForm')!
 const dayjs = inject('$dayjs') as typeof import('dayjs')
+=======
+/** The Access, Pricing and Certificate sections of the Settings tab. */
+const {
+	resource,
+	markDirty,
+	isMissing,
+	needsPaymentsApp,
+	setField,
+	setPaidCourse,
+	setCertificate,
+	setPaidCertificate,
+} = useCourseOffer()
+>>>>>>> b4696e9 (feat(certificates): award a course certificate with or without a 1-on-1 evaluation, free or paid)
 
+<<<<<<< HEAD
 const settingsStore = useSettings()
 // Only block when we positively know the app is missing; if settings haven't
 // loaded yet, let it through (the backend validation is the hard guard).
@@ -226,6 +344,9 @@ const doc = computed(() => resource.doc)
 const evaluatorLinkRef = ref<{ reload: () => void } | null>(null)
 const showMemberModal = ref<boolean>(false)
 const showPaymentsAppModal = ref<boolean>(false)
+=======
+const doc = computed(() => resource.doc!)
+>>>>>>> 2b6c0bd (feat(people): manage owner and People roles in course and batch settings)
 
 const publishedOnLabel = computed<string>(() =>
 	doc.value?.published_on
@@ -270,6 +391,15 @@ function openPaymentsApp() {
 	else openExternal('https://frappecloud.com/marketplace/apps/payments')
 }
 
+const certificateSummary = computed<string>(() => {
+	if (!doc.value.enable_certification) return __('No certificate.')
+	return doc.value.evaluation
+		? __(
+				'Learners book a 1-on-1 evaluation; an evaluator passing them issues it.'
+		  )
+		: __('Learners get it when they complete the course.')
+})
+
 const timezoneResource = createResource({
 	url: 'frappe.geo.country_info.get_country_timezone_info',
 	auto: true,
@@ -280,6 +410,7 @@ const timezoneOptions = computed<{ label: string; value: string }[]>(() =>
 	(timezoneResource.data || []).map((tz) => ({ label: tz, value: tz }))
 )
 
+<<<<<<< HEAD
 function openEvaluatorModal() {
 	showMemberModal.value = true
 }
@@ -294,4 +425,9 @@ function onEvaluatorCreated(created: { name: string }) {
 	evaluatorLinkRef.value?.reload()
 	markDirty()
 }
+=======
+function openPrintFormats(): void {
+	openExternal('/app/print-format?doc_type=LMS Certificate')
+}
+>>>>>>> 2b6c0bd (feat(people): manage owner and People roles in course and batch settings)
 </script>

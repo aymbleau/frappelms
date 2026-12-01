@@ -36,7 +36,7 @@ from frappe.utils import (
 	to_timedelta,
 	validate_email_address,
 )
-from frappe.utils.caching import site_cache
+from frappe.utils.caching import request_cache, site_cache
 from frappe.utils.dateutils import get_period_ending
 from frappe.utils.html_utils import sanitize_html
 from pypika import Case
@@ -51,6 +51,7 @@ from lms.lms.doctype.lms_enrollment.lms_enrollment import (
 from lms.lms.html_sanitizer import sanitize_rich_text
 from lms.lms.locking import locked_get_all
 from lms.lms.md import find_macros
+from lms.lms.pricing import get_price
 
 RE_SLUG_NOTALLOWED = re.compile("[^a-z0-9]+")
 LMS_ROLES = ["Moderator", "Course Creator", "Batch Evaluator", "LMS Student"]
@@ -443,11 +444,15 @@ def get_average_rating(course: str):
 @frappe.whitelist(allow_guest=True)
 @rate_limit(limit=500, seconds=60 * 60)
 def get_reviews(course: str):
+<<<<<<< HEAD
 	if not guest_access_allowed():
 		return []
+=======
+	from lms.lms.permissions import can_author_course
+>>>>>>> 5798408 (feat(coupons): give a fixed-amount coupon its currency so migrated country prices keep honouring it)
 
 	is_course_published = frappe.db.get_value("LMS Course", course, "published")
-	if not is_course_published and not can_modify_course(course) and not get_membership(course):
+	if not is_course_published and not can_author_course(course) and not get_membership(course):
 		return []
 
 	return hide_user_emails(_course_reviews(course), "owner")
@@ -1079,7 +1084,7 @@ def get_evaluation_display_timezone(course: str = None, batch: str = None) -> st
 	comparisons and the naive datetime handed to Google Calendar all depend on
 	that. The batch declares the zone its cohort works in, so that is what a
 	learner books against; a direct-evaluation course has no batch, and falls
-	back to its own timezone, which is mandatory for a paid certificate.
+	back to its own timezone, which is mandatory for a 1-on-1 evaluation.
 	"""
 	if batch:
 		timezone = frappe.db.get_value("LMS Batch", batch, "timezone")
@@ -1087,10 +1092,10 @@ def get_evaluation_display_timezone(course: str = None, batch: str = None) -> st
 			return timezone
 
 	if course:
-		# Only when paid_certificate is set: the field `depends_on` it, so an
+		# Only when evaluation is set: the field `depends_on` it, so an
 		# unset course can be carrying a stale value from a toggle.
-		settings = frappe.db.get_value("LMS Course", course, ["paid_certificate", "timezone"], as_dict=True)
-		if settings and settings.paid_certificate and settings.timezone:
+		settings = frappe.db.get_value("LMS Course", course, ["evaluation", "timezone"], as_dict=True)
+		if settings and settings.evaluation and settings.timezone:
 			return settings.timezone
 
 	return get_system_timezone()
@@ -1316,41 +1321,6 @@ def attach_file_to_doc(file_url: str, doctype: str, docname: str) -> None:
 	file.insert(ignore_permissions=True)
 
 
-def check_multicurrency(amount: float, currency: str, country: str = None, amount_usd: float = None):
-	settings = frappe.get_single("LMS Settings")
-	show_usd_equivalent = settings.show_usd_equivalent
-
-	# Countries for which currency should not be converted
-	exception_country = settings.exception_country
-	exception_country = [country.country for country in exception_country]
-
-	country = get_billing_country(country)
-
-	# If the country is the one for which conversion is not needed then return as is
-	if not country or (exception_country and country in exception_country):
-		return amount, currency
-
-	# If conversion is disabled from settings or the currency is already USD then return as is
-	if not show_usd_equivalent or currency == "USD":
-		return amount, currency
-
-	# If Explicit USD price is given then return that without conversion
-	if amount_usd and country and country not in exception_country:
-		return amount_usd, "USD"
-
-	# Conversion logic starts here. Exchange rate is fetched and amount is converted.
-	exchange_rate = get_current_exchange_rate(currency, "USD")
-	amount = flt(amount * exchange_rate, 2)
-	currency = "USD"
-
-	# Check if the amount should be rounded and then apply rounding
-	apply_rounding = settings.apply_rounding
-	if apply_rounding and amount % 100 != 0:
-		amount = amount + 100 - amount % 100
-
-	return rounded(amount), currency
-
-
 def get_billing_country(country: str | None = None) -> str | None:
 	"""The country a price and its tax are both worked out for: the one given, else
 	the buyer's latest billing address, else their profile, else their location."""
@@ -1384,6 +1354,7 @@ def apply_gst(amount: float, country: str = None) -> tuple:
 	return amount, gst_applied
 
 
+<<<<<<< HEAD
 def get_current_exchange_rate(source: str, target: str = "USD") -> float:
 	url = f"https://api.frankfurter.app/latest?from={source}&to={target}"
 
@@ -1399,6 +1370,8 @@ def guest_access_allowed():
 	return True
 
 
+=======
+>>>>>>> 087fb63 (feat(pricing): charge per-country subsidized prices behind a switch and drop the USD conversion)
 SELF_SCOPED_FILTERS = ("created", "enrolled")
 
 
@@ -1640,8 +1613,8 @@ def get_course_card_details(courses: list) -> list:
 		course.instructors = get_public_instructors("LMS Course", course.name)
 
 		if course.paid_course and course.published == 1:
-			course.amount, course.currency = check_multicurrency(
-				course.course_price, course.currency, None, course.amount_usd
+			course.amount, course.currency = get_price(
+				"LMS Course", course.name, course.course_price, course.currency, course.enable_country_prices
 			)
 			course.price = fmt_money(course.amount, 0, course.currency)
 
@@ -1685,8 +1658,15 @@ def update_course_filters(filters: dict) -> tuple:
 		del filters["live"]
 
 	if filters.get("certification"):
+<<<<<<< HEAD
 		or_filters.update({"enable_certification": 1})
 		or_filters.update({"paid_certificate": 1})
+=======
+		certified = frappe.get_all("LMS Course", {"enable_certification": 1}, pluck="name")
+		if name := filters.get("name"):
+			certified = [course for course in certified if course in name[1]]
+		filters.update({"name": ["in", certified]})
+>>>>>>> b4696e9 (feat(certificates): award a course certificate with or without a 1-on-1 evaluation, free or paid)
 		del filters["certification"]
 
 	return filters, or_filters, show_featured
@@ -1759,8 +1739,9 @@ def get_course_fields():
 		"paid_certificate",
 		"course_price",
 		"currency",
-		"amount_usd",
+		"enable_country_prices",
 		"enable_certification",
+		"evaluation",
 		"lessons",
 		"enrollments",
 		"rating",
@@ -1773,9 +1754,16 @@ def get_course_details(course: str):
 	if not guest_access_allowed():
 		return {}
 
+<<<<<<< HEAD
+=======
+
+def build_course_details(course: str) -> dict:
+	from lms.lms.permissions import can_author_course
+
+>>>>>>> 5798408 (feat(coupons): give a fixed-amount coupon its currency so migrated country prices keep honouring it)
 	is_course_published = frappe.db.get_value("LMS Course", course, "published")
 	membership = get_membership(course)
-	if not is_course_published and not can_modify_course(course) and not membership:
+	if not is_course_published and not can_author_course(course) and not membership:
 		return {}
 
 	fields = get_course_fields()
@@ -1785,7 +1773,7 @@ def get_course_details(course: str):
 		fields,
 		as_dict=1,
 	)
-	# A moderator can_modify any course, so the early return above is skipped even
+	# A moderator can author any course, so the early return above is skipped even
 	# for a course that no longer exists (e.g. just deleted). Bail before deref.
 	if not course_details:
 		return {}
@@ -1796,10 +1784,14 @@ def get_course_details(course: str):
 	course_details.update(get_course_content_stats(course))
 	# course_details.is_instructor = is_instructor(course_details.name)
 	if course_details.paid_course or course_details.paid_certificate:
-		"""course_details.course_price, course_details.currency = check_multicurrency(
-				course_details.course_price, course_details.currency, None, course_details.amount_usd
-		)"""
-		course_details.price = fmt_money(course_details.course_price, 0, course_details.currency)
+		amount, currency = get_price(
+			"LMS Course",
+			course_details.name,
+			course_details.course_price,
+			course_details.currency,
+			course_details.enable_country_prices,
+		)
+		course_details.price = fmt_money(amount, 0, currency)
 
 	if frappe.session.user == "Guest":
 		course_details.is_instructor = False
@@ -1870,8 +1862,13 @@ def get_course_outline(course: str, progress: bool = False) -> list:
 
 	# get_outline_chapter reads through frappe.qb, which consults no permission layer at
 	# all — not the DocPerm rows, not the permlevel — and this endpoint answers guests.
+<<<<<<< HEAD
 	# can_modify_course is the predicate the only reader's own save is refused on.
 	if any(c.is_scorm_package and c.scorm_package for c in chapters) and not can_modify_course(course):
+=======
+	# can_author_course is the predicate the only reader's own save is refused on.
+	if any(c.is_scorm_package and c.scorm_package for c in chapters) and not views_as_author(course):
+>>>>>>> 5798408 (feat(coupons): give a fixed-amount coupon its currency so migrated country prices keep honouring it)
 		for chapter in chapters:
 			chapter.scorm_package = None
 
@@ -1894,6 +1891,8 @@ def can_view_course(course: str) -> bool:
 	must not lock out the people who were already inside, which is the stance
 	`resolve_lesson_access` takes for lessons.
 	"""
+	from lms.lms.permissions import can_author_course
+
 	published = frappe.db.get_value("LMS Course", course, "published")
 	if published is None:
 		return False
@@ -1901,7 +1900,7 @@ def can_view_course(course: str) -> bool:
 		return True
 	if frappe.session.user == "Guest":
 		return False
-	return bool(can_modify_course(course) or get_membership(course))
+	return bool(can_author_course(course) or get_membership(course))
 
 
 def get_outline_chapter(course: str) -> list:
@@ -2307,15 +2306,24 @@ def can_view_batch(batch: str) -> bool:
 
 @frappe.whitelist(allow_guest=True)  # nosemgrep: frappe-semgrep-rules.rules.security.guest-whitelisted-method
 @rate_limit(limit=500, seconds=60 * 60)
+<<<<<<< HEAD
 def get_batch_details(batch: str):
 	if not guest_access_allowed():
 		return {}
 
 	from lms.lms.permissions import can_instruct_batch, evaluates_batch
+=======
+@guest_access_required(dict)
+@answers_as_student("LMS Batch")
+def get_batch_details(batch: str, student_view: str | None = None):
+	from lms.lms.permissions import can_author_batch, can_instruct_batch, can_run_live_classes
+	from lms.lms.student_view import batch_learners, hides_enrollment, is_viewing_as_student
+>>>>>>> 5228b5c (feat(people): grant course and batch access from People roles, migrating instructors and evaluators into them)
 
 	if not can_view_batch(batch):
 		return {}
 
+<<<<<<< HEAD
 	batch_students = frappe.get_all("LMS Batch Enrollment", {"batch": batch}, pluck="member")
 	# can_modify_batch only recognises the Course Instructor tag; can_manage, like
 	# can_author_batch, also recognises a Batch Course evaluator tag, which a Course
@@ -2323,6 +2331,15 @@ def get_batch_details(batch: str):
 	instructs = can_instruct_batch(batch)
 	can_manage = instructs or evaluates_batch(batch)
 	is_student_enrolled = frappe.session.user in batch_students
+=======
+	# Anyone in the batch's People manages it; only editors change it.
+	as_staff = not is_viewing_as_student("LMS Batch", batch)
+	instructs = as_staff and can_instruct_batch(batch)
+	can_manage = as_staff and can_author_batch(batch)
+	is_student_enrolled = bool(
+		frappe.db.exists("LMS Batch Enrollment", {"batch": batch, "member": frappe.session.user})
+	) and not hides_enrollment("LMS Batch", batch)
+>>>>>>> 5228b5c (feat(people): grant course and batch access from People roles, migrating instructors and evaluators into them)
 
 	batch_details = frappe.db.get_value(
 		"LMS Batch",
@@ -2340,8 +2357,8 @@ def get_batch_details(batch: str):
 			"seat_count",
 			"published",
 			"amount",
-			"amount_usd",
 			"currency",
+			"enable_country_prices",
 			"paid_batch",
 			"evaluation_end_date",
 			"allow_self_enrollment",
@@ -2359,11 +2376,10 @@ def get_batch_details(batch: str):
 
 	batch_details.instructors = get_public_instructors("LMS Batch", batch)
 	batch_details.can_manage = can_manage
-	# The rule LMSBatch.validate_instructor_changes applies.
 	batch_details.can_change_instructors = instructs
 	# The rule check_can_schedule_live_class applies.
 	can_create_classes = frappe.has_permission("LMS Live Class", "create")
-	batch_details.can_schedule_classes = instructs and can_create_classes
+	batch_details.can_schedule_classes = as_staff and can_run_live_classes(batch) and can_create_classes
 	batch_details.accept_enrollments = batch_details.start_date > getdate()
 
 	if (
@@ -2386,9 +2402,21 @@ def get_batch_details(batch: str):
 	batch_details.is_student = is_student_enrolled
 	batch_details.student_count = len(batch_students)
 
+<<<<<<< HEAD
 	if batch_details.paid_batch and batch_details.start_date >= getdate():
 		batch_details.amount, batch_details.currency = check_multicurrency(
 			batch_details.amount, batch_details.currency, None, batch_details.amount_usd
+=======
+	if batch_details.paid_batch and (
+		batch_details.start_date >= getdate() or batch_details.accept_enrollments
+	):
+		batch_details.amount, batch_details.currency = get_price(
+			"LMS Batch",
+			batch_details.name,
+			batch_details.amount,
+			batch_details.currency,
+			batch_details.enable_country_prices,
+>>>>>>> 087fb63 (feat(pricing): charge per-country subsidized prices behind a switch and drop the USD conversion)
 		)
 		batch_details.price = fmt_money(batch_details.amount, 0, batch_details.currency)
 
@@ -2428,6 +2456,7 @@ def categorize_batches(batches: list) -> dict:
 	}
 
 
+@request_cache
 def get_country_code():
 	ip = frappe.local.request_ip
 
@@ -2962,11 +2991,13 @@ def get_assessment_attempt_details(
 
 
 def can_access_topic(doctype: str, docname: str) -> bool:
+	from lms.lms.permissions import can_author_course
+
 	is_student = False
 	if doctype == "Course Lesson":
 		course = frappe.db.get_value("Course Lesson", docname, "course")
 		is_student = frappe.db.exists("LMS Enrollment", {"course": course, "member": frappe.session.user})
-		if not is_student and not can_modify_course(course):
+		if not is_student and not can_author_course(course):
 			return False
 	elif doctype == "LMS Batch":
 		from lms.lms.permissions import can_author_batch, evaluator_role_reads_batch
@@ -3076,14 +3107,15 @@ def get_order_summary(doctype: str, docname: str, coupon: str | None = None, cou
 	# Resolved once, so the currency and the GST cannot follow different countries.
 	country = get_billing_country(country)
 
-	details.amount, details.currency = check_multicurrency(
-		details.amount, details.currency, country, details.amount_usd
+	regular_currency = details.currency
+	details.amount, details.currency = get_price(
+		doctype, docname, details.amount, details.currency, details.enable_country_prices, country
 	)
 
 	details.original_amount = details.amount
 	details.original_amount_formatted = fmt_money(details.amount, 0, details.currency)
 
-	adjust_amount_for_coupon(details, coupon, doctype, docname)
+	adjust_amount_for_coupon(details, coupon, doctype, docname, regular_currency)
 	get_gst_details(details, country)
 
 	details.total_amount = details.amount
@@ -3103,7 +3135,7 @@ def get_paid_course_details(docname: str) -> dict:
 			"paid_certificate",
 			"course_price as amount",
 			"currency",
-			"amount_usd",
+			"enable_country_prices",
 		],
 		as_dict=True,
 	)
@@ -3121,7 +3153,7 @@ def get_paid_batch_details(docname: str) -> dict:
 	details = frappe.db.get_value(
 		"LMS Batch",
 		docname,
-		["title", "name", "paid_batch", "amount", "currency", "amount_usd"],
+		["title", "name", "paid_batch", "amount", "currency", "enable_country_prices"],
 		as_dict=True,
 	)
 
@@ -3134,10 +3166,12 @@ def get_paid_batch_details(docname: str) -> dict:
 	return details
 
 
-def adjust_amount_for_coupon(details: dict, coupon: str, doctype: str, docname: str):
+def adjust_amount_for_coupon(details: dict, coupon: str, doctype: str, docname: str, regular_currency: str):
 	if not coupon:
 		return
-	discount_amount, subtotal, coupon_name = apply_coupon(doctype, docname, coupon, details.amount)
+	discount_amount, subtotal, coupon_name = apply_coupon(
+		doctype, docname, coupon, details.amount, details.currency, regular_currency
+	)
 	details.amount = subtotal
 	details.discount_amount = discount_amount
 	details.discount_amount_formatted = fmt_money(discount_amount, 0, details.currency)
@@ -3152,7 +3186,14 @@ def get_gst_details(details: dict, country: str):
 	details.gst_amount_formatted = fmt_money(details.gst_applied, 0, details.currency)
 
 
-def apply_coupon(doctype: str, docname: str, code: str, base_amount: float):
+def apply_coupon(
+	doctype: str,
+	docname: str,
+	code: str,
+	base_amount: float,
+	currency: str,
+	regular_currency: str,
+):
 	coupon_name = frappe.db.exists("LMS Coupon", {"code": code, "enabled": 1})
 	if not coupon_name:
 		frappe.throw(_("The coupon code '{0}' is invalid.").format(code))
@@ -3167,6 +3208,7 @@ def apply_coupon(doctype: str, docname: str, code: str, base_amount: float):
 			"discount_type",
 			"percentage_discount",
 			"fixed_amount_discount",
+			"currency",
 			"name",
 			"code",
 		],
@@ -3175,6 +3217,9 @@ def apply_coupon(doctype: str, docname: str, code: str, base_amount: float):
 
 	validate_coupon(code, coupon)
 	validate_coupon_applicability(doctype, docname, coupon_name)
+	# A fixed amount is in its own currency, or the regular price's, so it cannot come off another one.
+	if coupon.discount_type == "Fixed Amount" and (coupon.currency or regular_currency) != currency:
+		frappe.throw(_("This coupon cannot be used with the price for your country."))
 
 	discount_amount = calculate_discount_amount(base_amount, coupon)
 	subtotal = max(flt(base_amount) - flt(discount_amount), 0)
@@ -3215,7 +3260,9 @@ def calculate_discount_amount(base_amount: float, coupon: dict) -> float:
 
 @frappe.whitelist()
 def get_lesson_creation_details(course: str, chapter: int, lesson: int) -> dict:
-	if not can_modify_course(course):
+	from lms.lms.permissions import can_author_course
+
+	if not can_author_course(course):
 		frappe.throw(_("You do not have permission to edit this course."), frappe.PermissionError)
 	chapter_name = frappe.db.get_value("Chapter Reference", {"parent": course, "idx": chapter}, "chapter")
 	lesson_name = frappe.db.get_value("Lesson Reference", {"parent": chapter_name, "idx": lesson}, "lesson")
@@ -3905,8 +3952,8 @@ def get_batches(
 			"seat_count",
 			"paid_batch",
 			"amount",
-			"amount_usd",
 			"currency",
+			"enable_country_prices",
 			"start_date",
 			"end_date",
 			"start_time",
@@ -4026,9 +4073,16 @@ def get_batch_card_details(batches: list) -> list:
 		if batch.seat_count:
 			batch.seats_left = batch.seat_count - students_count
 
+<<<<<<< HEAD
 		if batch.paid_batch and batch.start_date >= getdate():
 			batch.amount, batch.currency = check_multicurrency(
 				batch.amount, batch.currency, None, batch.amount_usd
+=======
+		set_late_enrollment(batch)
+		if batch.paid_batch and (batch.start_date >= getdate() or batch.get("enrollment_closes_on")):
+			batch.amount, batch.currency = get_price(
+				"LMS Batch", batch.name, batch.amount, batch.currency, batch.enable_country_prices
+>>>>>>> 087fb63 (feat(pricing): charge per-country subsidized prices behind a switch and drop the USD conversion)
 			)
 			batch.price = fmt_money(batch.amount, 0, batch.currency)
 
@@ -4143,28 +4197,34 @@ def delete_discussions(reference_doctype: str, reference_docname: str):
 		frappe.db.delete("Discussion Topic", {"name": ("in", topics)})
 
 
+<<<<<<< HEAD
 def can_modify_course(course: str) -> bool:
-	is_instructor = frappe.db.exists(
-		"Course Instructor",
-		{"instructor": frappe.session.user, "parent": course, "parenttype": "LMS Course"},
-	)
-	if not (has_moderator_role() or is_instructor):
-		return False
-	return True
+	"""permissions.can_author_course for the session user."""
+	from lms.lms.permissions import can_author_course
+
+	return can_author_course(course)
 
 
 def can_modify_batch(batch: str) -> bool:
-	is_instructor = frappe.db.exists(
-		"Course Instructor",
-		{
-			"instructor": frappe.session.user,
-			"parent": batch,
-			"parenttype": "LMS Batch",
-		},
-	)
-	if not (has_moderator_role() or is_instructor):
-		return False
-	return True
+	"""permissions.can_instruct_batch for the session user."""
+	from lms.lms.permissions import can_instruct_batch
+
+	return can_instruct_batch(batch)
+=======
+def views_as_author(course: str) -> bool:
+	"""can_author_course, except where student view answers the course as a student."""
+	from lms.lms.permissions import can_author_course
+	from lms.lms.student_view import is_viewing_as_student
+
+	return can_author_course(course) and not is_viewing_as_student("LMS Course", course)
+
+
+def hides_own_enrollment(course: str, member: str | None = None) -> bool:
+	"""A not-enrolled student view hides the caller's own enrollment and progress."""
+	from lms.lms.student_view import hides_enrollment
+
+	return (member or frappe.session.user) == frappe.session.user and hides_enrollment("LMS Course", course)
+>>>>>>> 5798408 (feat(coupons): give a fixed-amount coupon its currency so migrated country prices keep honouring it)
 
 
 def has_lms_role():
